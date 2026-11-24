@@ -24,6 +24,8 @@
 //  [UnionFind]   UnionFind uf(n); uf.unite(a, b) / uf.same(a, b) / uf.size(a)
 //  [グラフ]      read_graph / read_wgraph / bfs / dfs / grid_bfs / dijkstra / in_grid
 //               auto [k, comp] = connected_components(g);
+//  [巨大頂点]    MGraph g = read_mgraph(m);  … 頂点番号が 1e9 などでも OK（map で持つ）
+//               bfs_m(g, s) / dfs_m(g, s) / get_or(dist, v, -1)
 //  [デバッグ]    dbg(a, b, v);   … -DLOCAL 付きでコンパイルしたときだけ出力
 // ========================================================================
 
@@ -446,6 +448,69 @@ vec<ll> dijkstra(const WGraph &g, int s) {
         }
     }
     return dist;
+}
+
+// ===== [12.5] 頂点番号が巨大なグラフ（map 版） =====
+// 頂点番号が 1e9 や 1e18 まであって vector で持てないときに使う。
+// 番号はそのまま使う（-1 しない）。辺に出てくる頂点だけがメモリを使う。
+//   MGraph g = read_mgraph(m);                  // m 本の辺 "a b" を読む
+//   auto dist = bfs_m(g, 1);                    // dist[v] = 1 からの距離（到達できた頂点だけ入る）
+//   ll d = get_or(dist, t, -1LL);               // t に届かなければ -1
+//   auto seen = dfs_m(g, 1);                    // 1 から行ける頂点の set
+//   if (seen.count(t)) ...                      // t に行けるか
+//   ll mx = *seen.rbegin();                     // 行ける頂点の最大番号
+using MGraph = map<ll, vec<ll>>;
+
+// 辺を追加
+void add_edge(MGraph &g, ll a, ll b, bool directed = false) {
+    g[a].pb(b);
+    if (!directed) g[b].pb(a);
+}
+// m 本の辺を読み込み
+MGraph read_mgraph(int m, bool directed = false) {
+    MGraph g;
+    rep(i, m) { ll a, b; cin >> a >> b; add_edge(g, a, b, directed); }
+    return g;
+}
+
+// map から値を取り出す。キーが無ければ def を返す（map に要素は追加しない）
+template<class K, class V> V get_or(const map<K, V> &m, const K &key, const V &def) {
+    auto it = m.find(key);
+    return it == m.end() ? def : it->second;
+}
+
+// BFS: s からの最短距離。届いた頂点だけが入る（届かない頂点はキー自体が無い）
+map<ll, ll> bfs_m(const MGraph &g, ll s) {
+    map<ll, ll> dist;
+    queue<ll> q;
+    dist[s] = 0; q.push(s);
+    while (!q.empty()) {
+        ll v = q.front(); q.pop();
+        auto it = g.find(v);
+        if (it == g.end()) continue;            // 辺が出ていない頂点
+        for (ll to : it->second) {
+            if (dist.count(to)) continue;
+            dist[to] = dist[v] + 1;
+            q.push(to);
+        }
+    }
+    return dist;
+}
+
+// DFS（非再帰）: s から到達できる頂点の集合（s 自身も含む、昇順）
+set<ll> dfs_m(const MGraph &g, ll s) {
+    set<ll> seen;
+    stack<ll> st;
+    st.push(s);
+    while (!st.empty()) {
+        ll v = st.top(); st.pop();
+        if (seen.count(v)) continue;
+        seen.insert(v);
+        auto it = g.find(v);
+        if (it == g.end()) continue;
+        for (ll to : it->second) if (!seen.count(to)) st.push(to);
+    }
+    return seen;
 }
 
 // ===== [13] debug =====
