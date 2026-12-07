@@ -22,8 +22,12 @@
 //  [二分探索]    bin_search(ok, ng, [&](ll x){ return 条件; })
 //  [組合せ]      Comb cb(N); cb.C(n, k) / cb.P(n, k) / cb.H(n, k)
 //  [UnionFind]   UnionFind uf(n); uf.unite(a, b) / uf.same(a, b) / uf.size(a)
+//  [セグ木]      auto seg = seg_sum(a);  / seg_min(a) / seg_max(a)   … a は vector か要素数 n
+//               seg.set(i, x) / seg.add(i, x) / seg.get(i) / seg.query(l, r)  … [l, r)
+//               SegTree seg(n, [](ll a, ll b){ return 演算; }, 単位元);   … 自作の演算
 //  [グラフ]      read_graph / read_wgraph / bfs / dfs / grid_bfs / dijkstra / in_grid
 //               auto [k, comp] = connected_components(g);
+//               dfs_rec(g, s, 行きがけ, 帰りがけ)  … 再帰DFS（部分木サイズ・深さなど）
 //  [巨大頂点]    MGraph g = read_mgraph(m);  … 頂点番号が 1e9 などでも OK（map で持つ）
 //               bfs_m(g, s) / dfs_m(g, s) / get_or(dist, v, -1)
 //  [デバッグ]    dbg(a, b, v);   … -DLOCAL 付きでコンパイルしたときだけ出力
@@ -341,6 +345,55 @@ struct UnionFind {
     }
 };
 
+// ===== [11.5] セグメント木 =====
+// 一点更新・区間取得を O(log n) で行う。区間はすべて [l, r)（r は含まない）、0-indexed。
+//   auto seg = seg_sum(a);         // a の区間和（a は vector、または要素数 n で全部 0）
+//   auto seg = seg_min(n);         // 区間最小（初期値 INF）。seg_max は区間最大（初期値 -INF）
+//   seg.set(i, x);                 // a[i] = x
+//   seg.add(i, x);                 // a[i] += x
+//   seg.get(i);                    // a[i]
+//   seg.query(l, r);               // a[l] 〜 a[r-1] をまとめた値（和・最小・最大）
+//   seg.query_all();               // 全体
+// 自作の演算: SegTree seg(n, 演算, 単位元);
+//   例) 区間 gcd:  SegTree seg(n, [](ll a, ll b){ return gcd(a, b); }, 0LL);
+//   単位元 = 演算しても相手を変えない値（和なら 0、min なら INF、gcd なら 0）
+template<class T, class F> struct SegTree {
+    int n, size;
+    F op;
+    T e;
+    vec<T> d;
+    SegTree(int n_, F op_, T e_) : n(n_), size(1), op(op_), e(e_) {
+        while (size < n) size <<= 1;
+        d.assign(2 * size, e);
+    }
+    SegTree(const vec<T> &a, F op_, T e_) : SegTree((int)a.size(), op_, e_) {
+        rep(i, n) d[size + i] = a[i];
+        repr2(i, 1, size) d[i] = op(d[2 * i], d[2 * i + 1]);
+    }
+    void set(int i, T x) {
+        i += size; d[i] = x;
+        while (i >>= 1) d[i] = op(d[2 * i], d[2 * i + 1]);
+    }
+    void add(int i, T x) { set(i, get(i) + x); }
+    T get(int i) const { return d[size + i]; }
+    T query(int l, int r) const {
+        T sl = e, sr = e;
+        for (l += size, r += size; l < r; l >>= 1, r >>= 1) {
+            if (l & 1) sl = op(sl, d[l++]);
+            if (r & 1) sr = op(d[--r], sr);
+        }
+        return op(sl, sr);
+    }
+    T query_all() const { return d[1]; }
+};
+// よく使う3種類（引数は要素数 n か、初期値の vector）
+auto seg_sum(int n) { return SegTree(n, [](ll a, ll b){ return a + b; }, 0LL); }
+auto seg_min(int n) { return SegTree(n, [](ll a, ll b){ return min(a, b); }, INF); }
+auto seg_max(int n) { return SegTree(n, [](ll a, ll b){ return max(a, b); }, -INF); }
+template<class U> auto seg_sum(const vec<U> &a) { return SegTree(vec<ll>(all(a)), [](ll x, ll y){ return x + y; }, 0LL); }
+template<class U> auto seg_min(const vec<U> &a) { return SegTree(vec<ll>(all(a)), [](ll x, ll y){ return min(x, y); }, INF); }
+template<class U> auto seg_max(const vec<U> &a) { return SegTree(vec<ll>(all(a)), [](ll x, ll y){ return max(x, y); }, -INF); }
+
 // ===== [12] graph =====
 using Graph = vec2<int>;                    // 重みなし隣接リスト
 using WGraph = vector<vector<pair<int,ll>>>; // 重み付き隣接リスト {to, cost}
@@ -397,6 +450,34 @@ vec<bool> dfs(const Graph &g, int s) {
         seen[v] = true;
         for (int to : g[v]) if (!seen[to]) st.push(to);
     }
+    return seen;
+}
+
+// 再帰DFS: s から辿り、各頂点で「行きがけ」「帰りがけ」の処理を呼ぶ。戻り値は到達できた頂点に true
+//   pre(v, p)  … v に入ったとき（p は親、s のときは -1）
+//   post(v, p) … v の子を全部見終わったとき
+//   例) 深さ:       vec<ll> dep(n); dfs_rec(g, 0, [&](int v, int p){ if (p != -1) dep[v] = dep[p] + 1; });
+//   例) 部分木サイズ: vec<ll> sub(n, 1); dfs_rec(g, 0, DfsNop{}, [&](int v, int p){ if (p != -1) sub[p] += sub[v]; });
+//   例) 到達判定だけ: auto seen = dfs_rec(g, s);
+//   ※ 処理が要らない側には DfsNop{} を渡す。頂点数 2e5 程度までの再帰なら AtCoder では問題なし
+// 自分で再帰を書くときの型（ラムダ再帰）:
+//   vec<bool> seen(n);
+//   auto dfs = [&](auto &&self, int v) -> void {
+//       seen[v] = true;
+//       for (int to : g[v]) if (!seen[to]) self(self, to);
+//   };
+//   dfs(dfs, 0);
+struct DfsNop { void operator()(int, int) const {} };
+template<class Pre = DfsNop, class Post = DfsNop>
+vec<bool> dfs_rec(const Graph &g, int s, Pre pre = Pre(), Post post = Post()) {
+    vec<bool> seen(g.size(), false);
+    auto rec = [&](auto &&self, int v, int p) -> void {
+        seen[v] = true;
+        pre(v, p);
+        for (int to : g[v]) if (!seen[to]) self(self, to, v);
+        post(v, p);
+    };
+    rec(rec, s, -1);
     return seen;
 }
 
